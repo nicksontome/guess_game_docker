@@ -1,0 +1,62 @@
+x-backend: &backend
+  image: guess-backend:${BACKEND_TAG:-1.0}
+  build:
+    context: .
+    dockerfile: Dockerfile.backend
+    args:
+      PYTHON_VERSION: ${PYTHON_VERSION:-3.12-slim}
+  restart: unless-stopped
+  environment:
+    FLASK_DB_TYPE: postgres
+    FLASK_DB_HOST: db
+    FLASK_DB_PORT: "5432"
+    FLASK_DB_USER: ${POSTGRES_USER:-postgres}
+    FLASK_DB_PASSWORD: ${POSTGRES_PASSWORD:-secretpass}
+    FLASK_DB_NAME: ${POSTGRES_DB:-postgres}
+  networks: [app-net]
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:${POSTGRES_VERSION:-16-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secretpass}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [app-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend1:
+    <<: *backend
+  backend2:
+    <<: *backend
+  backend3:
+    <<: *backend
+
+  frontend:
+    image: guess-frontend:${FRONTEND_TAG:-1.0}
+    build:
+      context: ./frontend
+      args:
+        NODE_VERSION: ${NODE_VERSION:-18-alpine}
+        NGINX_VERSION: ${NGINX_VERSION:-1.27-alpine}
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8080}:80"
+    networks: [app-net]
+    depends_on: [backend1, backend2, backend3]
+
+volumes:
+  pgdata:
+
+networks:
+  app-net:
